@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Shrekify: rearrange any image into an ogre</title>
+<title>Shrekify: turn any image into Shrek</title>
 <style>
   :root { --bg:#0d130a; --panel:#172012; --line:#2c3b20; --ink:#e6efd6; --dim:#93a57c; --go:#9bbf2d; --go-ink:#121a06; }
   * { box-sizing:border-box; }
@@ -18,14 +18,15 @@
   .slot { display:grid; gap:6px; justify-items:center; text-align:center; }
   .slot canvas { width:100%; aspect-ratio:1; border-radius:8px; border:1px solid var(--line); background:#0a0f07; }
   .slot span { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.08em; }
-  button, select, .btn { font:inherit; color:var(--ink); background:#22301a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; }
-  button:hover, .btn:hover, select:hover { border-color:var(--go); }
+  button, select { font:inherit; color:var(--ink); background:#22301a; border:1px solid var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; }
+  button:hover, select:hover { border-color:var(--go); }
   button:disabled { opacity:.45; cursor:default; }
   button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--go); outline-offset:2px; }
   .primary { background:var(--go); color:var(--go-ink); border-color:var(--go); font-weight:700; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .row > * { flex:1; }
   label.field { display:grid; gap:4px; font-size:13px; color:var(--dim); }
+  label.field output { color:var(--ink); float:right; }
   input[type=range] { width:100%; accent-color:var(--go); }
   #status { min-height:1.4em; color:var(--dim); font-size:13px; }
   .stats { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
@@ -33,15 +34,15 @@
   .stat b { display:block; font-size:22px; color:var(--go); font-variant-numeric:tabular-nums; }
   .stat small { color:var(--dim); }
   .stage { display:grid; gap:10px; justify-items:center; }
-  #view { width:min(100%,78vh); aspect-ratio:1; image-rendering:pixelated; border-radius:12px; border:1px solid var(--line); background:#0a0f07; }
-  .hint { color:var(--dim); font-size:13px; margin:0; }
+  #view { width:min(100%,78vh); aspect-ratio:1; border-radius:12px; border:1px solid var(--line); background:#0a0f07; }
+  .hint { color:var(--dim); font-size:13px; margin:0; max-width:70ch; }
   body.drag #view { border-color:var(--go); box-shadow:0 0 0 3px #9bbf2d55; }
 </style>
 </head>
 <body>
 <header>
   <h1>Shrekify</h1>
-  <p>Every pixel of your image is kept and only moved, never recoloured, into the arrangement that looks most like the ogre. Everything runs in your browser; nothing is uploaded.</p>
+  <p>Revolutionary technology that turns any image into Shrek. Every pixel is kept and only moved, never recoloured. Everything runs in your browser; nothing is uploaded.</p>
 </header>
 <main>
   <section class="panel">
@@ -57,24 +58,27 @@
       <button id="pickTgt">Change target</button>
       <button id="resetTgt">Default target</button>
     </div>
-    <label class="field">Detail
+    <label class="field">Resolution
       <select id="res">
-        <option value="128">128 × 128 (fast)</option>
-        <option value="192" selected>192 × 192</option>
-        <option value="256">256 × 256</option>
-        <option value="384">384 × 384 (slow)</option>
+        <option value="64">64 × 64 (fast)</option>
+        <option value="128" selected>128 × 128</option>
+        <option value="192">192 × 192</option>
+        <option value="256">256 × 256 (slow)</option>
       </select>
     </label>
+    <label class="field"><span>Proximity importance <output id="proxOut">13</output></span>
+      <input type="range" id="prox" min="0" max="40" value="13">
+    </label>
     <div class="stats">
-      <div class="stat"><b id="before">–</b><small>ogre match before</small></div>
-      <div class="stat"><b id="after">–</b><small>ogre match after</small></div>
+      <div class="stat"><b id="before">–</b><small>Shrek match before</small></div>
+      <div class="stat"><b id="after">–</b><small>Shrek match after</small></div>
     </div>
     <div id="status" role="status">Choose, drop or paste an image to start.</div>
-    <label class="field">Timeline
-      <input type="range" id="scrub" min="0" max="1000" value="0" disabled>
-    </label>
     <div class="row">
       <button id="play" disabled>Play</button>
+      <button id="reverse" disabled>Reverse</button>
+    </div>
+    <div class="row">
       <button id="save" disabled>Download PNG</button>
       <button id="gif" disabled>Save GIF</button>
     </div>
@@ -82,18 +86,18 @@
     <input type="file" id="fileTgt" accept="image/*" hidden>
   </section>
   <section class="stage">
-    <canvas id="view" width="192" height="192"></canvas>
-    <p class="hint">Drag the timeline to scrub between your image and the result. Colours stay yours, so an image with no green makes an ogre in whatever colours it has.</p>
+    <canvas id="view" width="512" height="512"></canvas>
+    <p class="hint">Raise proximity importance for a subtler change that keeps pixels near where they started; lower it for a closer match to Shrek. Colours stay yours, so an image with no green makes Shrek in whatever colours it has.</p>
   </section>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
+const OUT = 512, GIF_OUT = 256, PS = 8;      // PS = simulation units per pixel cell
 const view = $('view'), vctx = view.getContext('2d');
-const WR = 3, WG = 6, WB = 1, WSUM = WR + WG + WB;   // colour-difference weights (roughly perceptual)
-const STAGGER = 0.5, DURATION = 7000, BG = 0xff0a0f07;
+const frameImg = vctx.createImageData(OUT, OUT), frame32 = new Uint32Array(frameImg.data.buffer);
 
-let src = null, tgt = null, state = null, runId = 0, playing = false, playStart = 0;
+let src = null, tgt = null, result = null, sim = null, runId = 0, running = false, lastT = 0;
 
 /* ---------- images ---------- */
 function drawCover(ctx, source, size) {
@@ -110,42 +114,33 @@ function sample(source, n) {
 }
 function thumb(id, source) { drawCover($(id).getContext('2d'), source, 128); }
 
-function makeOgre() {
+function makeOgre() {   // fallback target, used only when no shrek image file is found
   const c = document.createElement('canvas'); c.width = c.height = 512;
   const x = c.getContext('2d');
   const ell = (cx, cy, rx, ry, fill, rot = 0) => { x.beginPath(); x.ellipse(cx, cy, rx, ry, rot, 0, 7); x.fillStyle = fill; x.fill(); };
-  // sky and swamp
   let g = x.createLinearGradient(0, 0, 0, 512);
   g.addColorStop(0, '#9cc4de'); g.addColorStop(.55, '#cfe0b0'); g.addColorStop(1, '#3d4f1c');
   x.fillStyle = g; x.fillRect(0, 0, 512, 512);
   ell(60, 330, 120, 150, '#2f4718'); ell(460, 320, 130, 170, '#2a4015'); ell(256, 420, 300, 90, '#31451a');
-  // shoulders: shirt and vest
   ell(256, 520, 230, 130, '#d9cba4');
   ell(120, 530, 110, 130, '#5b3a1e', .25); ell(392, 530, 110, 130, '#5b3a1e', -.25);
-  // ears
   x.lineCap = 'round'; x.lineWidth = 30; x.strokeStyle = '#86a927';
   x.beginPath(); x.moveTo(150, 185); x.lineTo(92, 148); x.moveTo(362, 185); x.lineTo(420, 148); x.stroke();
   ell(82, 140, 26, 30, '#9bbf2d', -.5); ell(430, 140, 26, 30, '#9bbf2d', .5);
   ell(80, 138, 12, 16, '#55731a', -.5); ell(432, 138, 12, 16, '#55731a', .5);
-  // head
   g = x.createRadialGradient(225, 190, 20, 256, 250, 190);
   g.addColorStop(0, '#c3dc4a'); g.addColorStop(.6, '#9bbf2d'); g.addColorStop(1, '#5f8219');
-  ell(256, 255, 135, 160, g);
-  ell(256, 335, 150, 95, g);            // jowls
-  // brows
+  ell(256, 255, 135, 160, g); ell(256, 335, 150, 95, g);
   x.lineWidth = 12; x.strokeStyle = '#4a3216';
   x.beginPath(); x.moveTo(178, 200); x.quadraticCurveTo(210, 178, 240, 198);
   x.moveTo(272, 198); x.quadraticCurveTo(302, 178, 334, 200); x.stroke();
-  // eyes
   ell(210, 230, 26, 19, '#f4f1e4'); ell(302, 230, 26, 19, '#f4f1e4');
   ell(213, 231, 11, 11, '#6b4320'); ell(299, 231, 11, 11, '#6b4320');
   ell(213, 231, 5, 5, '#120c06'); ell(299, 231, 5, 5, '#120c06');
-  // nose
   ell(256, 288, 44, 34, '#b4d040'); ell(238, 298, 9, 7, '#4f6c17'); ell(274, 298, 9, 7, '#4f6c17');
-  // mouth
   x.lineWidth = 9; x.strokeStyle = '#3f5512';
   x.beginPath(); x.moveTo(178, 352); x.quadraticCurveTo(258, 412, 338, 348); x.stroke();
-  ell(256, 430, 60, 16, '#7ea224');     // chin shadow
+  ell(256, 430, 60, 16, '#7ea224');
   return c;
 }
 function makeDemo() {
@@ -160,103 +155,208 @@ function makeDemo() {
   return c;
 }
 
-/* ---------- solver ---------- */
+/* ---------- assignment ---------- */
 const tick = () => new Promise(r => setTimeout(r));
+const small = document.createElement('canvas'), sctx = small.getContext('2d');
+
+// Draw an arrangement exactly: P[position] = index of the source pixel sitting there.
+function drawArrangement(N, P, src32) {
+  small.width = small.height = N;
+  const img = sctx.createImageData(N, N), o = new Uint32Array(img.data.buffer);
+  for (let i = 0; i < o.length; i++) o[i] = src32[P ? P[i] : i];
+  sctx.putImageData(img, 0, 0);
+  vctx.imageSmoothingEnabled = false;
+  vctx.drawImage(small, 0, 0, OUT, OUT);
+}
 
 async function solve() {
   if (!src) return;
   const id = ++runId;
-  playing = false;
-  const N = +$('res').value, n = N * N;
-  const sd = sample(src, N), td = sample(tgt, N);
-  view.width = view.height = N;
+  running = false; sim = null; result = null;
   setUi(false);
-  status('Sorting pixels…');
-  await tick();
+  const N = +$('res').value, n = N * N;
+  const sd = sample(src, N), td = sample(tgt, N), src32 = new Uint32Array(sd.buffer);
+  const X = new Uint16Array(n), Y = new Uint16Array(n);
+  for (let i = 0; i < n; i++) { X[i] = i % N; Y[i] = (i / N) | 0; }
 
-  const cost = (s, t) => {
-    const r = sd[s] - td[t], g = sd[s + 1] - td[t + 1], b = sd[s + 2] - td[t + 2];
-    return WR * r * r + WG * g * g + WB * b * b;
+  // Cost of source pixel s sitting at position p: colour difference to the target there,
+  // plus a steep penalty for how far the pixel had to travel (distance measured on a 128-wide grid).
+  const sw = +$('prox').value * (128 / N) ** 2;
+  const cost = (s, p) => {
+    const a = s * 4, b = p * 4;
+    const r = sd[a] - td[b], g = sd[a + 1] - td[b + 1], bl = sd[a + 2] - td[b + 2];
+    const dx = X[s] - X[p], dy = Y[s] - Y[p], sp = (dx * dx + dy * dy) * sw;
+    return (r * r + g * g + bl * bl) * 255 + sp * sp;
   };
-  const pct = total => (100 * (1 - Math.sqrt(total / (n * WSUM)) / 255)).toFixed(1) + '%';
-
-  let total = 0;
-  for (let i = 0; i < n; i++) total += cost(i * 4, i * 4);
-  $('before').textContent = pct(total);
-
-  // Step 1: match by brightness rank. For a one-dimensional cost this is the exact optimal transport.
-  const rank = d => {
-    const L = new Float32Array(n), o = new Uint32Array(n);
-    for (let i = 0; i < n; i++) { L[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2]; o[i] = i; }
-    return o.sort((a, b) => L[a] - L[b]);
-  };
-  const so = rank(sd), to = rank(td);
-  const A = new Uint32Array(n);            // A[targetPosition] = source pixel that lands there
-  for (let k = 0; k < n; k++) A[to[k]] = so[k];
-  total = 0;
-  for (let j = 0; j < n; j++) total += cost(A[j] * 4, j * 4);
-
-  // Step 2: pairwise swaps on the full colour cost. Every accepted swap strictly lowers the total error.
-  let seed = 0x9e3779b9, started = performance.now();
-  const CHUNK = 400000, LIMIT = N >= 384 ? 9000 : 5000;
-  for (;;) {
-    let accepted = 0;
-    for (let k = 0; k < CHUNK; k++) {
-      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-      const a = (seed >>> 0) % n;
-      seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-      const b = (seed >>> 0) % n;
-      const sa = A[a] * 4, sb = A[b] * 4, ta = a * 4, tb = b * 4;
-      const d = cost(sb, ta) + cost(sa, tb) - cost(sa, ta) - cost(sb, tb);
-      if (d < 0) { A[a] = sb >> 2; A[b] = sa >> 2; total += d; accepted++; }
+  const match = P => {
+    let t = 0;
+    for (let p = 0; p < n; p++) {
+      const a = P[p] * 4, b = p * 4;
+      const r = sd[a] - td[b], g = sd[a + 1] - td[b + 1], bl = sd[a + 2] - td[b + 2];
+      t += r * r + g * g + bl * bl;
     }
-    $('after').textContent = pct(total);
-    status('Optimising pixel placement… ' + pct(total));
+    return (100 * (1 - Math.sqrt(t / (3 * n)) / 255)).toFixed(1) + '%';
+  };
+
+  const P = new Uint32Array(n), h = new Float64Array(n);
+  for (let i = 0; i < n; i++) { P[i] = i; h[i] = cost(i, i); }
+  $('before').textContent = match(P);
+  $('after').textContent = '–';
+
+  // Swap pairs of pixels whenever the swap lowers the total cost. The search radius starts at the
+  // whole image and shrinks each generation, so big moves settle first and fine detail last.
+  let md = N, seed = 0x9e3779b9, tail = 0;
+  const per = 32 * n, rnd = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed >>> 0; };
+  for (;;) {
+    let made = 0;
+    const span = 2 * md + 1;
+    for (let q = 0; q < per; q++) {
+      const a = rnd() % n;
+      let bx = X[a] + rnd() % span - md, by = Y[a] + rnd() % span - md;
+      bx = bx < 0 ? 0 : bx >= N ? N - 1 : bx;
+      by = by < 0 ? 0 : by >= N ? N - 1 : by;
+      const b = by * N + bx;
+      if (a === b) continue;
+      const pa = P[a], pb = P[b], na = cost(pb, a), nb = cost(pa, b);
+      if (h[a] + h[b] - na - nb > 0) { P[a] = pb; P[b] = pa; h[a] = na; h[b] = nb; made++; }
+    }
+    drawArrangement(N, P, src32);
+    status('Shrekifying… ' + Math.round(100 * (1 - (md - 2) / (N - 2))) + '%');
     await tick();
     if (id !== runId) return;
-    if (accepted < CHUNK * 0.0015 || performance.now() - started > LIMIT) break;
+    if (md < 4 && (made < n * 0.002 || ++tail > 20)) break;
+    md = Math.max(2, Math.floor(md * 0.97));
   }
 
-  const delay = new Float32Array(n);
-  for (let j = 0; j < n; j++) delay[j] = Math.random() * STAGGER;
-  const img = vctx.createImageData(N, N);
-  state = { N, n, A, delay, img, out: new Uint32Array(img.data.buffer), src32: new Uint32Array(sd.buffer) };
+  $('after').textContent = match(P);
+  result = { N, n, A: P, sd, src32 };
   status('Done. ' + n.toLocaleString() + ' pixels moved, none changed.');
   setUi(true);
-  start(0);
+  play(false);
 }
 
-/* ---------- animation ---------- */
-function render(p) {
-  const { N, n, A, delay, img, out, src32 } = state, span = 1 + STAGGER;
-  out.fill(BG);
+/* ---------- fluid morph simulation ---------- */
+// Each pixel is a soft body pulled toward its destination with a force that grows over time,
+// pushed off its neighbours and dragged along with their velocity, which gives the liquid look.
+function makeSim(N, A) {
+  const n = N * N, f = () => new Float32Array(n);
+  const S = { N, n, SIDE: N * PS, px: f(), py: f(), vx: f(), vy: f(), ax: f(), ay: f(), hx: f(), hy: f(), tx: f(), ty: f(),
+    start: new Int32Array(n + 1), fill: new Int32Array(n), cell: new Int32Array(n), order: new Int32Array(n),
+    age: 0, rev: false, maxd: 1e9, mv: 6 * Math.max(1, N / 128) };
   for (let j = 0; j < n; j++) {
-    let t = p * span - delay[j];
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const e = t * t * (3 - 2 * t), s = A[j];
-    const sx = s % N, sy = (s / N) | 0, dx = j % N, dy = (j / N) | 0;
-    const x = (sx + (dx - sx) * e + .5) | 0, y = (sy + (dy - sy) * e + .5) | 0;
-    out[y * N + x] = src32[s];
+    const s = A[j];
+    S.hx[s] = (s % N + .5) * PS; S.hy[s] = (((s / N) | 0) + .5) * PS;
+    S.tx[s] = (j % N + .5) * PS; S.ty[s] = (((j / N) | 0) + .5) * PS;
   }
-  vctx.putImageData(img, 0, 0);
+  S.px.set(S.hx); S.py.set(S.hy);
+  return S;
 }
-function start(from) {
-  playing = true;
-  playStart = performance.now() - from * DURATION;
-  $('play').textContent = 'Pause';
-  requestAnimationFrame(frame);
+function grid(S) {
+  const { n, N, px, py, start, fill, cell, order } = S;
+  start.fill(0);
+  for (let i = 0; i < n; i++) {
+    let cx = (px[i] / PS) | 0, cy = (py[i] / PS) | 0;
+    cx = cx < 0 ? 0 : cx >= N ? N - 1 : cx;
+    cy = cy < 0 ? 0 : cy >= N ? N - 1 : cy;
+    start[(cell[i] = cy * N + cx) + 1]++;
+  }
+  for (let c = 0; c < n; c++) start[c + 1] += start[c];
+  fill.set(start.subarray(0, n));
+  for (let i = 0; i < n; i++) order[fill[cell[i]]++] = i;
 }
-function frame(now) {
-  if (!playing || !state) return;
-  const p = Math.min(1, (now - playStart) / DURATION);
-  render(p);
-  $('scrub').value = Math.round(p * 1000);
-  if (p < 1) requestAnimationFrame(frame); else stop();
+function step(S) {
+  grid(S);
+  const { n, N, SIDE, px, py, vx, vy, ax, ay, start, order, cell, mv } = S;
+  const gx = S.rev ? S.hx : S.tx, gy = S.rev ? S.hy : S.ty;
+  const pull = Math.min(1000, Math.pow(S.age / 60 * 0.13, 3)) / SIDE;
+  const space = PS * 0.95, wall = space * 0.5, far = SIDE - wall;
+  for (let i = 0; i < n; i++) {
+    const x = px[i], y = py[i];
+    let fx = 0, fy = 0;
+    if (x < wall) fx += (wall - x) / wall; else if (x > far) fx -= (x - far) / wall;
+    if (y < wall) fy += (wall - y) / wall; else if (y > far) fy -= (y - far) / wall;
+    const dx = gx[i] - x, dy = gy[i] - y, d = Math.sqrt(dx * dx + dy * dy) * pull;
+    fx += dx * d; fy += dy * d;
+    const col = cell[i] % N, row = (cell[i] / N) | 0;
+    let sx = 0, sy = 0, cnt = 0;
+    for (let r = row > 0 ? row - 1 : 0, r1 = row < N - 1 ? row + 1 : row; r <= r1; r++)
+      for (let c = col > 0 ? col - 1 : 0, c1 = col < N - 1 ? col + 1 : col; c <= c1; c++) {
+        const g = r * N + c;
+        for (let q = start[g], q1 = start[g + 1]; q < q1; q++) {
+          const j = order[q];
+          if (j === i) continue;
+          const ex = px[j] - x, ey = py[j] - y, dist = Math.sqrt(ex * ex + ey * ey);
+          if (dist === 0) { fx += (Math.random() - .5) * .1; fy += (Math.random() - .5) * .1; continue; }
+          if (dist < space) {
+            const w = (space - dist) / (space * dist);
+            fx -= ex * w * 0.2; fy -= ey * w * 0.2;
+            sx += vx[j] * w; sy += vy[j] * w; cnt += w;
+          }
+        }
+      }
+    if (cnt > 0) { fx += (sx / cnt - vx[i]) * 0.8; fy += (sy / cnt - vy[i]) * 0.8; }
+    ax[i] = fx; ay[i] = fy;
+  }
+  let maxd = 0;
+  for (let i = 0; i < n; i++) {
+    const u = vx[i] = (vx[i] + ax[i]) * 0.97, v = vy[i] = (vy[i] + ay[i]) * 0.97;
+    px[i] += u < -mv ? -mv : u > mv ? mv : u;
+    py[i] += v < -mv ? -mv : v > mv ? mv : v;
+    const dx = gx[i] - px[i], dy = gy[i] - py[i], d = dx * dx + dy * dy;
+    if (d > maxd) maxd = d;
+  }
+  S.maxd = Math.sqrt(maxd);
+  S.age++;
 }
-function stop() { playing = false; $('play').textContent = +$('scrub').value >= 1000 ? 'Replay' : 'Play'; }
+const settled = S => (S.age > 120 && S.maxd < PS * 1.2) || S.age > 1500;
+
+// Fill every output pixel with the colour of its nearest pixel body, so the picture never has holes.
+function voronoi(S, out, W, cols) {
+  grid(S);
+  const { N, SIDE, px, py, start, order } = S, sc = SIDE / W;
+  let last = cols[0];
+  for (let y = 0; y < W; y++) {
+    const wy = (y + .5) * sc, gr = Math.min(N - 1, (wy / PS) | 0);
+    for (let x = 0; x < W; x++) {
+      const wx = (x + .5) * sc, gc = Math.min(N - 1, (wx / PS) | 0);
+      let best = 1e30, bi = -1;
+      for (let R = 1; bi < 0 && R <= 3; R++)
+        for (let r = Math.max(0, gr - R), r1 = Math.min(N - 1, gr + R); r <= r1; r++)
+          for (let c = Math.max(0, gc - R), c1 = Math.min(N - 1, gc + R); c <= c1; c++) {
+            const g = r * N + c;
+            for (let q = start[g], q1 = start[g + 1]; q < q1; q++) {
+              const j = order[q], ex = px[j] - wx, ey = py[j] - wy, d = ex * ex + ey * ey;
+              if (d < best) { best = d; bi = j; }
+            }
+          }
+      out[y * W + x] = bi < 0 ? last : (last = cols[bi]);
+    }
+  }
+}
+
+function play(reverse) {
+  if (!result) return;
+  if (!sim) sim = makeSim(result.N, result.A);
+  if (!reverse) { sim.px.set(sim.hx); sim.py.set(sim.hy); sim.vx.fill(0); sim.vy.fill(0); }
+  sim.rev = reverse; sim.age = 0; sim.maxd = 1e9;
+  if (!running) { running = true; lastT = performance.now(); requestAnimationFrame(loop); }
+}
+function loop(now) {
+  if (!running || !sim) return;
+  const steps = Math.min(3, Math.max(1, Math.round((now - lastT) / 16.7)));
+  lastT = now;
+  for (let k = 0; k < steps; k++) step(sim);
+  if (settled(sim)) {
+    running = false;
+    return drawArrangement(result.N, sim.rev ? null : result.A, result.src32);
+  }
+  voronoi(sim, frame32, OUT, result.src32);
+  vctx.putImageData(frameImg, 0, 0);
+  requestAnimationFrame(loop);
+}
 
 /* ---------- gif export ---------- */
-// Pixels only move, so one 255-colour palette taken from the source image serves every frame.
+// Pixels only move, so one 256-colour palette taken from the source image serves every frame.
 function quantize(sd, n, k) {
   const box = idx => {
     const lo = [255, 255, 255], hi = [0, 0, 0];
@@ -286,7 +386,6 @@ function quantize(sd, n, k) {
     for (let q = 0; q < b.idx.length; q++) { const p = b.idx[q] * 4; r += sd[p]; g += sd[p + 1]; bl += sd[p + 2]; map[b.idx[q]] = i; }
     palette.set([r / b.idx.length, g / b.idx.length, bl / b.idx.length], i * 3);
   });
-  palette.set([BG & 255, BG >> 8 & 255, BG >> 16 & 255], 765);   // index 255 = empty space
   return { palette, map };
 }
 function lzw(px) {
@@ -310,35 +409,33 @@ function lzw(px) {
   if (nbits > 0) buf[o++] = acc & 255;
   return buf.subarray(0, o);
 }
-async function buildGif(frames = 60, onProgress = () => {}) {
-  const { N, n, A, delay, src32 } = state, span = 1 + STAGGER;
-  const { palette, map } = quantize(new Uint8Array(src32.buffer), n, 255);
+async function buildGif(onProgress = () => {}) {
+  const { N, n, A, sd } = result, W = GIF_OUT, STEPS = 4;
+  const { palette, map } = quantize(sd, n, 256);
   const parts = [
-    new Uint8Array([71, 73, 70, 56, 57, 97, N & 255, N >> 8, N & 255, N >> 8, 0xF7, 255, 0]), palette,
+    new Uint8Array([71, 73, 70, 56, 57, 97, W & 255, W >> 8, W & 255, W >> 8, 0xF7, 0, 0]), palette,
     new Uint8Array([0x21, 0xFF, 11, 78, 69, 84, 83, 67, 65, 80, 69, 50, 46, 48, 3, 1, 0, 0, 0])   // loop forever
   ];
-  const px = new Uint8Array(n);
-  for (let f = 0; f < frames; f++) {
-    const p = f / (frames - 1);
-    px.fill(255);
-    for (let j = 0; j < n; j++) {
-      let t = p * span - delay[j];
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const e = t * t * (3 - 2 * t), s = A[j];
-      const sx = s % N, sy = (s / N) | 0, dx = j % N, dy = (j / N) | 0;
-      px[((sy + (dy - sy) * e + .5) | 0) * N + ((sx + (dx - sx) * e + .5) | 0)] = map[s];
-    }
-    const cs = f === 0 ? 80 : f === frames - 1 ? 250 : 7;   // hold the first and last frames
-    parts.push(new Uint8Array([0x21, 0xF9, 4, 0, cs & 255, cs >> 8, 0, 0, 0x2C, 0, 0, 0, 0, N & 255, N >> 8, N & 255, N >> 8, 0, 8]));
+  const px = new Uint8Array(W * W), S = makeSim(N, A);
+  const add = cs => {
+    parts.push(new Uint8Array([0x21, 0xF9, 4, 0, cs & 255, cs >> 8, 0, 0, 0x2C, 0, 0, 0, 0, W & 255, W >> 8, W & 255, W >> 8, 0, 8]));
     const data = lzw(px);
     for (let q = 0; q < data.length; q += 255) {
       const len = Math.min(255, data.length - q);
       parts.push(new Uint8Array([len]), data.slice(q, q + len));
     }
     parts.push(new Uint8Array([0]));
-    onProgress(f + 1, frames);
+  };
+  voronoi(S, px, W, map); add(80);                       // hold on the original
+  let frames = 1;
+  while (!settled(S)) {
+    for (let k = 0; k < STEPS; k++) step(S);
+    voronoi(S, px, W, map); add(7);
+    onProgress(++frames);
     await tick();
   }
+  S.px.set(S.tx); S.py.set(S.ty);
+  voronoi(S, px, W, map); add(250);                      // hold on the exact result
   parts.push(new Uint8Array([0x3B]));
   return new Blob(parts, { type: 'image/gif' });
 }
@@ -350,7 +447,7 @@ function download(blob, name) {
 
 /* ---------- ui ---------- */
 function status(t) { $('status').textContent = t; }
-function setUi(on) { for (const id of ['scrub', 'play', 'save', 'gif']) $(id).disabled = !on; }
+function setUi(on) { for (const id of ['play', 'reverse', 'save', 'gif']) $(id).disabled = !on; }
 
 async function load(file, asTarget) {
   if (!file || !file.type.startsWith('image/')) return status('That file is not an image.');
@@ -368,27 +465,26 @@ $('fileTgt').onchange = e => { load(e.target.files[0], true); e.target.value = '
 $('demo').onclick = () => { src = makeDemo(); thumb('srcThumb', src); solve(); };
 $('resetTgt').onclick = () => { tgt = defaultTgt; thumb('tgtThumb', tgt); solve(); };
 $('res').onchange = solve;
-$('scrub').oninput = e => { if (!state) return; playing = false; render(e.target.value / 1000); stop(); };
-$('play').onclick = () => {
-  if (!state) return;
-  if (playing) return stop();
-  const p = $('scrub').value / 1000;
-  start(p >= 1 ? 0 : p);
-};
+$('prox').oninput = e => { $('proxOut').textContent = e.target.value; };
+$('prox').onchange = solve;
+$('play').onclick = () => play(false);
+$('reverse').onclick = () => play(true);
 $('save').onclick = () => {
-  if (!state) return;
-  playing = false; render(1); $('scrub').value = 1000; stop();
-  const scale = Math.max(1, Math.round(1024 / state.N));
-  const c = document.createElement('canvas'); c.width = c.height = state.N * scale;
-  const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
-  x.drawImage(view, 0, 0, c.width, c.height);
+  if (!result) return;
+  const size = result.N * Math.max(1, Math.round(1024 / result.N));
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d'), keep = vctx.getImageData(0, 0, OUT, OUT);
+  drawArrangement(result.N, result.A, result.src32);     // fills the small exact canvas
+  vctx.putImageData(keep, 0, 0);
+  x.imageSmoothingEnabled = false;
+  x.drawImage(small, 0, 0, size, size);
   c.toBlob(b => download(b, 'shrekified.png'));
 };
 $('gif').onclick = async () => {
-  if (!state) return;
+  if (!result) return;
   const id = runId;
   $('gif').disabled = true;
-  const blob = await buildGif(60, (f, of) => status('Encoding GIF… frame ' + f + ' of ' + of));
+  const blob = await buildGif(f => status('Recording GIF… frame ' + f));
   if (id !== runId) return;
   $('gif').disabled = false;
   download(blob, 'shrekified.gif');
@@ -414,7 +510,7 @@ thumb('tgtThumb', tgt);
     } catch {}
   }
 })();
-vctx.fillStyle = '#0a0f07'; vctx.fillRect(0, 0, view.width, view.height);
+vctx.fillStyle = '#0a0f07'; vctx.fillRect(0, 0, OUT, OUT);
 </script>
 </body>
 </html>
